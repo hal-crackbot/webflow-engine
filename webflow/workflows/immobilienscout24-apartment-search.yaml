@@ -1,0 +1,223 @@
+name: immobilienscout24-apartment-search
+description: Search for apartments on ImmobilienScout24 and send inquiries
+version: 1.0.0
+
+variables:
+  location: "Berlin"
+  max_rent: 1200
+  min_rooms: 2
+  personal_info:
+    fullName: ""
+    email: ""
+    phone: ""
+    income: ""
+  inquiry_message: |
+    Hello,
+    
+    I'm interested in your property listing. Here are my details:
+    - Name: {personal_info.fullName}
+    - Monthly income: €{personal_info.income}
+    - Move-in date: Flexible
+    
+    I would be happy to schedule a viewing at your convenience.
+    
+    Best regards,
+    {personal_info.fullName}
+
+steps:
+  - name: navigate_to_immoscout
+    type: navigate
+    target: "https://www.immobilienscout24.de"
+    timeout: 30000
+    
+  - name: click_rent_tab
+    type: click
+    target: rent_tab_button
+    timeout: 10000
+    
+  - name: enter_location
+    type: type
+    target: location_search_input
+    value: "{location}"
+    timeout: 10000
+    
+  - name: set_max_rent
+    type: select
+    target: rent_max_dropdown
+    value: "{max_rent}"
+    timeout: 10000
+    
+  - name: set_min_rooms
+    type: select
+    target: rooms_min_dropdown  
+    value: "{min_rooms}"
+    timeout: 10000
+    
+  - name: start_search
+    type: click
+    target: search_button
+    timeout: 10000
+    
+  - name: wait_for_results
+    type: wait
+    target: search_results_container
+    timeout: 20000
+    
+  - name: extract_apartment_listings
+    type: extract
+    target: apartment_listing_card
+    
+  - name: contact_landlords
+    type: loop
+    condition: "apartment_listings.length > 0"
+    maxIterations: 10
+    steps:
+      - name: open_apartment_detail
+        type: click
+        target: apartment_title_link
+        
+      - name: scroll_to_contact_form
+        type: custom
+        target: contact_section
+        handler: "scrollToContactForm"
+        
+      - name: click_contact_button
+        type: click
+        target: contact_landlord_button
+        
+      - name: fill_contact_form
+        type: custom
+        target: inquiry_form
+        handler: "fillInquiryForm"
+        
+      - name: send_inquiry
+        type: click
+        target: send_inquiry_button
+        
+      - name: confirm_sent
+        type: wait
+        target: success_message
+        timeout: 5000
+
+patterns:
+  rent_tab_button:
+    selectors:
+      - 'button[data-testid="rent-tab"]'
+      - 'a[href*="/Suche/S-T/Wohnung-Miete"]'
+      - '.tab-rent'
+    text: ["mieten", "rent", "zur miete"]
+    
+  location_search_input:
+    selectors:
+      - 'input[data-testid="location-search"]'
+      - 'input[placeholder*="Ort"]'
+      - '#locationname'
+      - '.location-input'
+    text: ["ort eingeben", "location", "where"]
+    
+  rent_max_dropdown:
+    selectors:
+      - 'select[name="pricemax"]'
+      - 'select[data-testid="rent-max"]'
+      - '#pricemax'
+    
+  rooms_min_dropdown:
+    selectors:
+      - 'select[name="roomsmin"]'
+      - 'select[data-testid="rooms-min"]'  
+      - '#roomsmin'
+      
+  search_button:
+    selectors:
+      - 'button[data-testid="search-button"]'
+      - 'button[type="submit"]'
+      - '.search-button'
+    text: ["finden", "search", "suchen"]
+    
+  search_results_container:
+    selectors:
+      - '.search-results'
+      - '[data-testid="search-results"]'
+      - '#search-results'
+      
+  apartment_listing_card:
+    selectors:
+      - '.result-list-entry'
+      - '[data-testid="result-item"]'
+      - '.search-result'
+      
+  apartment_title_link:
+    selectors:
+      - '.result-list-entry__title a'
+      - 'a[data-testid="result-title"]'
+    position: "first"
+    
+  contact_landlord_button:
+    selectors:
+      - 'button[data-testid="contact-button"]'
+      - '.contact-button'
+      - 'button[data-qa="contactButton"]'
+    text: ["kontakt", "contact", "anfrage senden"]
+    
+  inquiry_form:
+    selectors:
+      - '.contact-form'
+      - '[data-testid="inquiry-form"]'
+      - '#contact-form'
+      
+  send_inquiry_button:
+    selectors:
+      - 'button[data-testid="send-inquiry"]'
+      - 'button[type="submit"]'
+      - '.send-button'
+    text: ["senden", "send", "absenden"]
+    
+  success_message:
+    selectors:
+      - '.success-message'
+      - '[data-testid="success"]'
+      - '.confirmation'
+    text: ["erfolgreich", "success", "gesendet"]
+
+sites:
+  immobilienscout24:
+    domain: "immobilienscout24.de"
+    login_required: false
+    rate_limit:
+      requests_per_minute: 20
+      delay_between_actions: 3000
+    custom_handlers:
+      scrollToContactForm: |
+        // Scroll to contact section
+        const contactSection = await page.locator('.contact-section, .landlord-contact').first();
+        if (await contactSection.isVisible()) {
+          await contactSection.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(1000);
+        }
+        return { scrolled: true };
+        
+      fillInquiryForm: |
+        const personalInfo = context.variables.personal_info;
+        const inquiryMessage = context.variables.inquiry_message
+          .replace('{personal_info.fullName}', personalInfo.fullName)
+          .replace('{personal_info.income}', personalInfo.income);
+        
+        // Fill form fields
+        await fillFieldIfPresent(page, 'input[name="firstName"]', personalInfo.firstName);
+        await fillFieldIfPresent(page, 'input[name="lastName"]', personalInfo.lastName);
+        await fillFieldIfPresent(page, 'input[name="email"]', personalInfo.email);
+        await fillFieldIfPresent(page, 'input[name="phone"]', personalInfo.phone);
+        
+        // Fill message textarea
+        const messageField = await page.locator('textarea[name="message"], textarea.inquiry-message').first();
+        if (await messageField.isVisible()) {
+          await messageField.fill(inquiryMessage);
+        }
+        
+        // Handle privacy/terms checkboxes
+        const privacyCheckbox = await page.locator('input[type="checkbox"][name*="privacy"]').first();
+        if (await privacyCheckbox.isVisible()) {
+          await privacyCheckbox.check();
+        }
+        
+        return { status: 'form_filled' };

@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+
+/**
+ * WebFlow CLI
+ * 
+ * Simple wrapper to start the WebFlow Engine MCP server
+ */
+
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Path to the built server
+const serverPath = join(__dirname, '..', 'dist', 'index.js');
+
+// Start the MCP server
+const server = spawn('node', [serverPath], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    // Defaults
+    WEBFLOW_HEADLESS: process.env.WEBFLOW_HEADLESS || 'true',
+    WEBFLOW_TIMEOUT: process.env.WEBFLOW_TIMEOUT || '30000',
+  }
+});
+
+// Forward signals
+process.on('SIGINT', () => server.kill('SIGINT'));
+process.on('SIGTERM', () => server.kill('SIGTERM'));
+
+server.on('exit', (code) => {
+  process.exit(code || 0);
+});

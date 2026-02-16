@@ -1,0 +1,162 @@
+name: linkedin-job-search
+description: Search and apply to jobs on LinkedIn with intelligent form filling
+version: 1.0.0
+
+variables:
+  search_query: "Frontend Developer"
+  location: "Berlin"
+  personal_info:
+    fullName: ""
+    email: ""
+    phone: ""
+  cover_letter_template: ""
+  resume_file: ""
+
+steps:
+  - name: navigate_to_linkedin_jobs
+    type: navigate
+    target: "https://www.linkedin.com/jobs/"
+    timeout: 30000
+    
+  - name: search_jobs
+    type: type
+    target: job_search_input
+    value: "{search_query}"
+    timeout: 10000
+    
+  - name: add_location
+    type: type  
+    target: location_input
+    value: "{location}"
+    timeout: 10000
+    
+  - name: submit_search
+    type: click
+    target: search_submit_button
+    timeout: 10000
+    
+  - name: wait_for_results
+    type: wait
+    target: job_results_container
+    timeout: 15000
+    
+  - name: extract_job_listings
+    type: extract
+    target: job_card_pattern
+    
+  - name: apply_to_relevant_jobs
+    type: loop
+    condition: "job_listings.length > 0"
+    maxIterations: 5
+    steps:
+      - name: open_job_detail
+        type: click
+        target: job_title_link
+        
+      - name: check_easy_apply
+        type: condition
+        condition: "easy_apply_button.visible"
+        
+      - name: click_easy_apply
+        type: click
+        target: easy_apply_button
+        condition: "easy_apply_available"
+        
+      - name: fill_application_form
+        type: custom
+        target: application_form
+        handler: "fillLinkedInApplication"
+        
+      - name: submit_application
+        type: click
+        target: submit_application_button
+
+patterns:
+  job_search_input:
+    selectors:
+      - 'input[aria-label*="Search jobs"]'
+      - 'input[placeholder*="Search jobs"]' 
+      - '.jobs-search-box__text-input'
+      - '#job-search-bar'
+    text: ["search jobs", "job title", "keywords"]
+    
+  location_input:
+    selectors:
+      - 'input[aria-label*="City"]'
+      - 'input[placeholder*="location"]'
+      - '.jobs-search-box__text-input--location'
+    text: ["city", "location", "where"]
+    
+  search_submit_button:
+    selectors:
+      - 'button[aria-label*="Search"]'
+      - '.jobs-search-box__submit-button'
+      - 'button[data-control-name="all_jobs_search_submit"]'
+    text: ["search"]
+    
+  job_results_container:
+    selectors:
+      - '.jobs-search-results-list'
+      - '.jobs-search__results-list'
+      - '[data-testid="job-search-results"]'
+      
+  job_card_pattern:
+    selectors:
+      - '.job-search-card'
+      - '.jobs-search-results__list-item'
+      - '[data-testid="job-search-result"]'
+      
+  job_title_link:
+    selectors:
+      - '.job-search-card__title-link'
+      - 'a[data-control-name="job_search_card_title"]'
+    position: "first"
+    
+  easy_apply_button:
+    selectors:
+      - 'button[aria-label*="Easy Apply"]'
+      - '.jobs-apply-button'
+      - 'button[data-control-name="jobdetails_topcard_inapply"]'
+    text: ["easy apply", "apply now"]
+    
+  submit_application_button:
+    selectors:
+      - 'button[aria-label*="Submit application"]'
+      - 'button[data-control-name="continue_unify"]'
+      - '.artdeco-button--primary'
+    text: ["submit", "submit application", "send"]
+
+sites:
+  linkedin:
+    domain: "linkedin.com"
+    login_required: true
+    rate_limit: 
+      requests_per_minute: 30
+      delay_between_actions: 2000
+    custom_handlers:
+      fillLinkedInApplication: |
+        // Custom JavaScript handler for LinkedIn application forms
+        const personalInfo = context.variables.personal_info;
+        const coverLetter = context.variables.cover_letter_template;
+        
+        // Fill standard fields
+        await fillFieldIfPresent(page, 'input[name="firstName"]', personalInfo.firstName);
+        await fillFieldIfPresent(page, 'input[name="lastName"]', personalInfo.lastName);  
+        await fillFieldIfPresent(page, 'input[name="email"]', personalInfo.email);
+        await fillFieldIfPresent(page, 'input[name="phone"]', personalInfo.phone);
+        
+        // Handle cover letter
+        const coverLetterField = await page.locator('textarea[name="coverLetter"], .cover-letter-text').first();
+        if (await coverLetterField.isVisible()) {
+          await coverLetterField.fill(coverLetter || '');
+        }
+        
+        // Handle file upload
+        if (context.variables.resume_file) {
+          const fileInput = await page.locator('input[type="file"]').first();
+          if (await fileInput.isVisible()) {
+            await fileInput.setInputFiles(context.variables.resume_file);
+          }
+        }
+        
+        return { status: 'form_filled' };
